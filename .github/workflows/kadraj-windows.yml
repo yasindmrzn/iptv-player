@@ -1,0 +1,116 @@
+name: KADRAJ Windows
+
+on:
+  push:
+    branches: [kadraj]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kadraj-windows
+  cancel-in-progress: true
+
+env:
+  # libmpv: https://github.com/shinchiro/mpv-winbuild-cmake/releases
+  MPV_URL: https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z
+  MPV_SHA256: 9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5
+  VULKAN_URL: https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip
+  PYTHONUTF8: "1"
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Paketleri kur
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: libmpv ve Vulkan yükleyicisini indir
+        run: |
+          New-Item -ItemType Directory -Force indirilen | Out-Null
+          Invoke-WebRequest $env:MPV_URL -OutFile indirilen/mpv.7z
+          $h = (Get-FileHash indirilen/mpv.7z -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:MPV_SHA256) { throw "libmpv özeti uyuşmuyor: $h" }
+          7z e indirilen/mpv.7z -oindirilen libmpv-2.dll -y | Out-Null
+          Invoke-WebRequest $env:VULKAN_URL -OutFile indirilen/vulkan.zip -UserAgent "Mozilla/5.0"
+          Expand-Archive indirilen/vulkan.zip indirilen/vulkan -Force
+          $v = Get-ChildItem indirilen/vulkan -Recurse -Filter vulkan-1.dll | Where-Object { $_.DirectoryName -match 'x64' } | Select-Object -First 1
+          if (-not $v) { throw "vulkan-1.dll bulunamadı" }
+          $sig = Get-AuthenticodeSignature $v.FullName
+          Write-Host "vulkan-1.dll imza: $($sig.Status) $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw "vulkan-1.dll imzası geçersiz" }
+          Copy-Item $v.FullName indirilen/vulkan-1.dll
+          Write-Host "Sistemde vulkan-1.dll var mı: $(Test-Path $env:SystemRoot\System32\vulkan-1.dll)"
+          Copy-Item indirilen/libmpv-2.dll, indirilen/vulkan-1.dll .
+
+      - name: Uygulamayı gerçek pencerede dene
+        run: python tests/smoke.py goruntuler
+
+      - name: KADRAJ.exe derle
+        run: |
+          $surum = python paketleme/surum_bilgisi.py indirilen/surum.txt
+          "SURUM=$surum" | Out-File $env:GITHUB_ENV -Append
+          pyinstaller --noconfirm --clean --windowed --name KADRAJ --icon paketleme/kadraj.ico `
+            --version-file indirilen/surum.txt --hidden-import mpv --hidden-import orjson `
+            --add-binary "indirilen/libmpv-2.dll;." --add-binary "indirilen/vulkan-1.dll;." `
+            --exclude-module tkinter main.py
+
+      - name: Kurulum dosyasını hazırla
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp "/DSurum=$env:SURUM" paketleme/kadraj.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem cikti | Format-Table Name, Length
+
+      - name: Kurulumu ve kurulan programı dene
+        run: |
+          Remove-Item libmpv-2.dll, vulkan-1.dll
+          $p = Start-Process cikti/KADRAJ-Kurulum.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if ($p.ExitCode) { throw "Kurulum hata kodu $($p.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\KADRAJ\KADRAJ.exe"
+          foreach ($f in $exe, "$([Environment]::GetFolderPath('Desktop'))\KADRAJ.lnk") { if (-not (Test-Path $f)) { throw "Eksik: $f" } }
+          $env:KADRAJ_HOME = "$env:RUNNER_TEMP\kurulu"
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 20
+          $log = Get-Content "$env:KADRAJ_HOME\kadraj.log" -Encoding utf8 -Raw
+          Write-Host $log
+          if ($app.HasExited) { throw "Program kapandı, kod $($app.ExitCode)" }
+          if ($log -notmatch 'libmpv: mpv') { throw "Kurulu programda libmpv açılmadı" }
+          $app.Refresh(); Write-Host "Pencere: $($app.MainWindowTitle)"
+          $app.CloseMainWindow() | Out-Null
+          if (-not $app.WaitForExit(15000)) { throw "Program kapanmadı" }
+          $u = Start-Process "$env:LOCALAPPDATA\Programs\KADRAJ\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait -PassThru
+          Start-Sleep 3
+          if (Test-Path $exe) { throw "Kaldırma çalışmadı" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: goruntuler
+          path: goruntuler
+          if-no-files-found: ignore
+
+      - name: Yayınla (PashaPlayer'ın "son sürüm" bağlantısına dokunmaz)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "kadraj-v$env:SURUM"
+          $not = "Windows 10/11 (64 bit) için. **KADRAJ-Kurulum.exe** dosyasını indirip çift tıklayın; başka bir şey kurmanız gerekmez.`n`nUygulama yayın içermez; kendi Xtream veya M3U bilgilerinizle kullanılır."
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload $tag cikti/KADRAJ-Kurulum.exe --clobber }
+          else { gh release create $tag cikti/KADRAJ-Kurulum.exe --target $env:GITHUB_SHA --title "KADRAJ $env:SURUM (Windows)" --notes $not --prerelease --latest=false }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

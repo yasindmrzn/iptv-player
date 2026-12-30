@@ -1,0 +1,4 @@
+PyQt6>=6.6
+python-mpv>=1.0.7
+requests>=2.31
+orjson>=3.9
