@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: kadraj-windows
@@ -104,13 +104,8 @@ jobs:
           path: goruntuler
           if-no-files-found: ignore
 
-      - name: Yayınla (PashaPlayer'ın "son sürüm" bağlantısına dokunmaz)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = "kadraj-v$env:SURUM"
-          $not = "Windows 10/11 (64 bit) için. **KADRAJ-Kurulum.exe** dosyasını indirip çift tıklayın; başka bir şey kurmanız gerekmez.`n`nUygulama yayın içermez; kendi Xtream veya M3U bilgilerinizle kullanılır."
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) { Write-Host "$tag zaten yayında; dokunulmadı. Yeni sürüm için api_client.py içindeki APP_VERSION'ı artırın."; exit 0 }
-          gh release create $tag cikti/KADRAJ-Kurulum.exe --target $env:GITHUB_SHA --title "KADRAJ $env:SURUM (Windows)" --notes $not --prerelease --latest=false
-          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KADRAJ-Kurulum
+          path: cikti/KADRAJ-Kurulum.exe
+          if-no-files-found: error
