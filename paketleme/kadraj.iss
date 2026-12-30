@@ -3,6 +3,10 @@
 #ifndef Surum
   #define Surum "1.0.0"
 #endif
+; KADRAJ.exe'nin bulunduğu hazır klasör
+#ifndef Kaynak
+  #define Kaynak "..\dist\KADRAJ"
+#endif
 
 [Setup]
 AppId={{6F0B3C52-7E0E-4C0B-9C2E-5D3B1A8E4F77}
@@ -36,9 +40,14 @@ Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\sistem"
 
 [Files]
-Source: "..\dist\KADRAJ\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#Kaynak}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+
+[UninstallDelete]
+; Python'un çalışırken ürettiği önbellek dosyaları
+Type: filesandordirs; Name: "{app}\sistem"
 
 [Icons]
 Name: "{autodesktop}\KADRAJ"; Filename: "{app}\KADRAJ.exe"

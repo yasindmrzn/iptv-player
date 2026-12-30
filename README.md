@@ -17,8 +17,9 @@ python main.py                # yanına libmpv-2.dll ve vulkan-1.dll koyun
 python tests/smoke.py         # uçtan uca deneme
 ```
 
-`kadraj` dalına yapılan her gönderimde GitHub Actions uygulamayı dener, kurulum dosyasını
-derler ve `kadraj-v<sürüm>` sürümüne yükler. Sürüm numarası `api_client.py` içindeki `APP_VERSION`'dır.
+`kadraj` dalına yapılan her gönderimde GitHub Actions uygulamayı Windows'ta dener ve kurulum dosyasını derler.
+`api_client.py` içindeki `APP_VERSION` artırılmışsa dosya yeni bir `kadraj-v<sürüm>` olarak yayınlanır;
+yayınlanmış bir sürümün üzerine yazılmaz. 1.0.0, Windows gerektirmeyen `paketleme/tasinabilir.py` ile hazırlandı.
 
 Bu dal, aynı depodaki PashaPlayer'dan bağımsızdır.
 
